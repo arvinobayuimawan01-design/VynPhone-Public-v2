@@ -9,12 +9,16 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Cloud
-import androidx.compose.material.icons.filled.Devices
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Devices
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -28,10 +32,10 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
-import java.net.URLEncoder
 
 private const val SUPABASE_URL =
     "https://qzazmsqvggmagwcqpnpg.supabase.co"
@@ -44,7 +48,6 @@ private const val CALLBACK_URL =
 
 private val Navy = Color(0xFF071225)
 private val Panel = Color(0xFF112644)
-private val Blue = Color(0xFF087BFF)
 private val Cyan = Color(0xFF16D8F5)
 
 class MainActivity : ComponentActivity() {
@@ -82,21 +85,44 @@ private data class AuthResult(
     val refreshToken: String? = null
 )
 
+private data class CloudPhone(
+    val id: String,
+    val name: String,
+    val androidVersion: String,
+    val ram: Int,
+    val storage: Int,
+    val status: String
+)
+
 private fun apiRequest(
     path: String,
     method: String,
-    body: JSONObject? = null
-): JSONObject {
-    val connection = URL("$SUPABASE_URL$path")
-        .openConnection() as HttpURLConnection
+    body: JSONObject? = null,
+    accessToken: String? = null,
+    prefer: String? = null
+): String {
+    val connection =
+        URL("$SUPABASE_URL$path").openConnection() as HttpURLConnection
 
     try {
         connection.requestMethod = method
         connection.connectTimeout = 15000
         connection.readTimeout = 15000
+
         connection.setRequestProperty("apikey", SUPABASE_KEY)
         connection.setRequestProperty("Content-Type", "application/json")
         connection.setRequestProperty("Accept", "application/json")
+
+        if (!accessToken.isNullOrBlank()) {
+            connection.setRequestProperty(
+                "Authorization",
+                "Bearer $accessToken"
+            )
+        }
+
+        if (prefer != null) {
+            connection.setRequestProperty("Prefer", prefer)
+        }
 
         if (body != null) {
             connection.doOutput = true
@@ -106,6 +132,7 @@ private fun apiRequest(
         }
 
         val code = connection.responseCode
+
         val stream = if (code in 200..299) {
             connection.inputStream
         } else {
@@ -114,25 +141,29 @@ private fun apiRequest(
 
         val response = stream?.bufferedReader()?.use {
             it.readText()
-        } ?: "{}"
-
-        val json = JSONObject(response)
+        } ?: ""
 
         if (code !in 200..299) {
-            val error = json.optString(
-                "msg",
+            val error = try {
+                val json = JSONObject(response)
                 json.optString(
                     "message",
                     json.optString(
-                        "error_description",
-                        json.optString("error", "HTTP $code")
+                        "msg",
+                        json.optString(
+                            "error_description",
+                            json.optString("error", "HTTP $code")
+                        )
                     )
                 )
-            )
+            } catch (_: Exception) {
+                "HTTP $code: $response"
+            }
+
             throw Exception(error)
         }
 
-        return json
+        return response
     } finally {
         connection.disconnect()
     }
@@ -144,36 +175,40 @@ private suspend fun registerAccount(
     password: String
 ): AuthResult = withContext(Dispatchers.IO) {
     try {
-        val redirect = URLEncoder.encode(CALLBACK_URL, "UTF-8")
-
         val body = JSONObject().apply {
             put("email", email.trim())
             put("password", password)
-            put("data", JSONObject().put("username", username.trim()))
+            put(
+                "data",
+                JSONObject().put("username", username.trim())
+            )
         }
 
-        val result = apiRequest(
-            "/auth/v1/signup?redirect_to=$redirect",
-            "POST",
-            body
+        val result = JSONObject(
+            apiRequest(
+                "/auth/v1/signup?redirect_to=$CALLBACK_URL",
+                "POST",
+                body
+            )
         )
 
         val access = result.optString("access_token")
             .takeIf { it.isNotBlank() }
+
         val refresh = result.optString("refresh_token")
             .takeIf { it.isNotBlank() }
 
         if (access != null) {
             AuthResult(
                 true,
-                "Registrasi berhasil. Akun sudah aktif.",
+                "Registrasi berhasil!",
                 access,
                 refresh
             )
         } else {
             AuthResult(
                 true,
-                "Registrasi berhasil! Periksa email untuk verifikasi sebelum login."
+                "Registrasi berhasil! Periksa email untuk verifikasi."
             )
         }
     } catch (e: Exception) {
@@ -191,10 +226,12 @@ private suspend fun loginAccount(
             put("password", password)
         }
 
-        val result = apiRequest(
-            "/auth/v1/token?grant_type=password",
-            "POST",
-            body
+        val result = JSONObject(
+            apiRequest(
+                "/auth/v1/token?grant_type=password",
+                "POST",
+                body
+            )
         )
 
         val access = result.optString("access_token")
@@ -216,10 +253,12 @@ private suspend fun refreshAccount(
     try {
         val body = JSONObject().put("refresh_token", refreshToken)
 
-        val result = apiRequest(
-            "/auth/v1/token?grant_type=refresh_token",
-            "POST",
-            body
+        val result = JSONObject(
+            apiRequest(
+                "/auth/v1/token?grant_type=refresh_token",
+                "POST",
+                body
+            )
         )
 
         val access = result.optString("access_token")
@@ -229,15 +268,92 @@ private suspend fun refreshAccount(
             throw Exception("Token baru tidak ditemukan.")
         }
 
-        AuthResult(
-            true,
-            "Sesi berhasil dipulihkan.",
-            access,
-            refresh
-        )
+        AuthResult(true, "Sesi dipulihkan.", access, refresh)
     } catch (e: Exception) {
         AuthResult(false, e.message ?: "Sesi berakhir.")
     }
+}
+
+private suspend fun getUserId(
+    accessToken: String
+): String = withContext(Dispatchers.IO) {
+    val result = JSONObject(
+        apiRequest(
+            "/auth/v1/user",
+            "GET",
+            accessToken = accessToken
+        )
+    )
+
+    result.getString("id")
+}
+
+private suspend fun getCloudPhones(
+    accessToken: String
+): List<CloudPhone> = withContext(Dispatchers.IO) {
+    val response = apiRequest(
+        "/rest/v1/cloud_phones?select=*&order=created_at.desc",
+        "GET",
+        accessToken = accessToken
+    )
+
+    val array = JSONArray(response)
+    val result = mutableListOf<CloudPhone>()
+
+    for (i in 0 until array.length()) {
+        val item = array.getJSONObject(i)
+
+        result.add(
+            CloudPhone(
+                id = item.getString("id"),
+                name = item.optString("name", "My CloudPhone"),
+                androidVersion = item.optString(
+                    "android_version",
+                    "Android 15"
+                ),
+                ram = item.optInt("ram_gb", 6),
+                storage = item.optInt("storage_gb", 64),
+                status = item.optString("status", "stopped")
+            )
+        )
+    }
+
+    result
+}
+
+private suspend fun createCloudPhone(
+    accessToken: String,
+    name: String
+) = withContext(Dispatchers.IO) {
+    val userId = getUserId(accessToken)
+
+    val body = JSONObject().apply {
+        put("user_id", userId)
+        put("name", name)
+        put("android_version", "Android 15")
+        put("ram_gb", 6)
+        put("storage_gb", 64)
+        put("status", "stopped")
+    }
+
+    apiRequest(
+        "/rest/v1/cloud_phones",
+        "POST",
+        body,
+        accessToken,
+        "return=minimal"
+    )
+}
+
+private suspend fun deleteCloudPhone(
+    accessToken: String,
+    id: String
+) = withContext(Dispatchers.IO) {
+    apiRequest(
+        "/rest/v1/cloud_phones?id=eq.$id",
+        "DELETE",
+        accessToken = accessToken
+    )
 }
 
 private fun callbackParams(uri: Uri): Map<String, String> {
@@ -246,6 +362,7 @@ private fun callbackParams(uri: Uri): Map<String, String> {
     fun parse(source: String?) {
         source?.split("&")?.forEach {
             val parts = it.split("=", limit = 2)
+
             if (parts.isNotEmpty()) {
                 values[Uri.decode(parts[0])] =
                     Uri.decode(parts.getOrElse(1) { "" })
@@ -255,6 +372,7 @@ private fun callbackParams(uri: Uri): Map<String, String> {
 
     parse(uri.query)
     parse(uri.fragment)
+
     return values
 }
 
@@ -281,9 +399,17 @@ fun VynPhoneApp(
     }
     var loading by remember { mutableStateOf(false) }
 
+    var accessToken by remember {
+        mutableStateOf(
+            preferences.getString("access_token", null)
+        )
+    }
+
     val scope = rememberCoroutineScope()
 
     fun saveSession(access: String, refresh: String?) {
+        accessToken = access
+
         preferences.edit()
             .putString("access_token", access)
             .putString("refresh_token", refresh)
@@ -291,6 +417,7 @@ fun VynPhoneApp(
     }
 
     fun clearSession() {
+        accessToken = null
         preferences.edit().clear().apply()
     }
 
@@ -305,7 +432,7 @@ fun VynPhoneApp(
             if (result.success && result.accessToken != null) {
                 saveSession(result.accessToken, result.refreshToken)
                 page = Page.HOME
-                notice = "Sesi VynPhone berhasil dipulihkan."
+                notice = "Sesi berhasil dipulihkan."
             } else {
                 clearSession()
                 notice = "Sesi berakhir. Silakan login kembali."
@@ -324,10 +451,10 @@ fun VynPhoneApp(
             if (!access.isNullOrBlank()) {
                 saveSession(access, refresh)
                 page = Page.HOME
-                notice = "Email berhasil diverifikasi. Selamat datang!"
+                notice = "Verifikasi berhasil."
             } else {
                 notice = params["error_description"]
-                    ?: "Callback diterima, tetapi token login tidak ditemukan."
+                    ?: "Token callback tidak ditemukan."
             }
 
             onIntentHandled()
@@ -337,7 +464,7 @@ fun VynPhoneApp(
     MaterialTheme(
         colorScheme = darkColorScheme(
             primary = Cyan,
-            secondary = Blue,
+            secondary = Color(0xFF087BFF),
             background = Navy,
             surface = Panel
         )
@@ -364,23 +491,31 @@ fun VynPhoneApp(
                                 password.isBlank() ||
                                 (page == Page.REGISTER && username.isBlank())
                             ) {
-                                notice = "Lengkapi semua kolom terlebih dahulu."
+                                notice = "Lengkapi semua kolom."
                             } else if (password.length < 6) {
                                 notice = "Password minimal 6 karakter."
                             } else {
                                 scope.launch {
                                     loading = true
 
-                                    val result = if (page == Page.REGISTER) {
-                                        registerAccount(username, email, password)
-                                    } else {
-                                        loginAccount(email, password)
-                                    }
+                                    val result =
+                                        if (page == Page.REGISTER) {
+                                            registerAccount(
+                                                username,
+                                                email,
+                                                password
+                                            )
+                                        } else {
+                                            loginAccount(email, password)
+                                        }
 
                                     loading = false
                                     notice = result.message
 
-                                    if (result.success && result.accessToken != null) {
+                                    if (
+                                        result.success &&
+                                        result.accessToken != null
+                                    ) {
                                         saveSession(
                                             result.accessToken,
                                             result.refreshToken
@@ -402,15 +537,22 @@ fun VynPhoneApp(
                 }
 
                 Page.HOME -> {
-                    HomePage(
-                        notice = notice,
-                        onLogout = {
-                            clearSession()
-                            page = Page.LOGIN
-                            notice = "Kamu sudah logout."
-                        },
-                        onOwner = { page = Page.OWNER }
-                    )
+                    val token = accessToken
+
+                    if (token != null) {
+                        HomePage(
+                            accessToken = token,
+                            notice = notice,
+                            onLogout = {
+                                clearSession()
+                                page = Page.LOGIN
+                                notice = "Kamu sudah logout."
+                            },
+                            onOwner = { page = Page.OWNER }
+                        )
+                    } else {
+                        page = Page.LOGIN
+                    }
                 }
 
                 Page.OWNER -> {
@@ -558,174 +700,7 @@ private fun AuthPage(
     }
 }
 
-@Composable
-private fun HomePage(
-    notice: String,
-    onLogout: () -> Unit,
-    onOwner: () -> Unit
-) {
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        item { BrandHeader() }
-
-        item {
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = Panel
-                ),
-                shape = RoundedCornerShape(20.dp)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(18.dp)
-                ) {
-                    Text(
-                        "MY CLOUDPHONE",
-                        fontWeight = FontWeight.Bold,
-                        color = Cyan
-                    )
-
-                    Text(
-                        "Android 15",
-                        fontSize = 27.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-
-                    Text(
-                        "RAM target: 6 GB • Storage target: 64 GB",
-                        color = Color.LightGray,
-                        fontSize = 13.sp
-                    )
-
-                    Text(
-                        "0 / 5 CloudPhone dibuat",
-                        color = Color.LightGray
-                    )
-
-                    Text(
-                        "Backend CloudPhone belum tersedia.",
-                        color = Color(0xFFFFD180),
-                        fontSize = 12.sp
-                    )
-                }
-            }
-        }
-
-        item { NoticeCard(notice) }
-
-        item {
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = Panel
-                )
-            ) {
-                Column(Modifier.padding(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            Icons.Default.Devices,
-                            contentDescription = null,
-                            tint = Cyan
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Text("CloudPhone List", fontWeight = FontWeight.Bold)
-                    }
-
-                    Text(
-                        "Belum ada perangkat CloudPhone.",
-                        color = Color.LightGray
-                    )
-                }
-            }
-        }
-
-        item {
-            OutlinedButton(
-                onClick = onOwner,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(
-                    Icons.Default.AdminPanelSettings,
-                    contentDescription = null
-                )
-                Spacer(Modifier.width(8.dp))
-                Text("OWNER PANEL")
-            }
-        }
-
-        item {
-            TextButton(
-                onClick = onLogout,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("LOGOUT")
-            }
-        }
-    }
-}
-
-@Composable
-private fun OwnerPage(
-    notice: String,
-    onBack: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        BrandHeader()
-
-        Text(
-            "OWNER PANEL",
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Bold,
-            color = Cyan
-        )
-
-        NoticeCard(
-            notice.ifBlank {
-                "Panel Owner masih berupa prototype."
-            }
-        )
-
-        Card(
-            colors = CardDefaults.cardColors(
-                containerColor = Panel
-            )
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp)
-            ) {
-                Text(
-                    "SERVER CONTROL",
-                    color = Cyan,
-                    fontWeight = FontWeight.Bold
-                )
-
-                Spacer(Modifier.height(8.dp))
-                Text("CloudPhone backend belum terhubung.")
-                Text("Kontrol perangkat belum aktif.")
-            }
-        }
-
-        Button(
-            onClick = onBack,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("BACK TO HOME")
-        }
-    }
-}
-
-@Composable
+@Composa
 private fun NoticeCard(message: String) {
     if (message.isNotBlank()) {
         Card(
