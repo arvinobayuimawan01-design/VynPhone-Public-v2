@@ -1,6 +1,7 @@
 
 package com.vynphone.cloud
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -22,7 +23,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -59,7 +59,9 @@ class MainActivity : ComponentActivity() {
         setContent {
             VynPhoneApp(
                 incomingIntent = incomingIntent,
-                onIntentHandled = { incomingIntent = null }
+                onIntentHandled = {
+                    incomingIntent = null
+                }
             )
         }
     }
@@ -72,7 +74,10 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class Page {
-    LOGIN, REGISTER, HOME, OWNER
+    LOGIN,
+    REGISTER,
+    HOME,
+    OWNER
 }
 
 private data class AuthResult(
@@ -87,6 +92,7 @@ private fun apiRequest(
     method: String,
     body: JSONObject? = null
 ): JSONObject {
+
     val connection = URL("$SUPABASE_URL$path")
         .openConnection() as HttpURLConnection
 
@@ -94,18 +100,34 @@ private fun apiRequest(
         connection.requestMethod = method
         connection.connectTimeout = 15000
         connection.readTimeout = 15000
-        connection.setRequestProperty("apikey", SUPABASE_KEY)
-        connection.setRequestProperty("Content-Type", "application/json")
-        connection.setRequestProperty("Accept", "application/json")
+
+        connection.setRequestProperty(
+            "apikey",
+            SUPABASE_KEY
+        )
+
+        connection.setRequestProperty(
+            "Content-Type",
+            "application/json"
+        )
+
+        connection.setRequestProperty(
+            "Accept",
+            "application/json"
+        )
 
         if (body != null) {
             connection.doOutput = true
+
             connection.outputStream.use {
-                it.write(body.toString().toByteArray(Charsets.UTF_8))
+                it.write(
+                    body.toString().toByteArray(Charsets.UTF_8)
+                )
             }
         }
 
         val code = connection.responseCode
+
         val stream = if (code in 200..299) {
             connection.inputStream
         } else {
@@ -125,14 +147,19 @@ private fun apiRequest(
                     "message",
                     json.optString(
                         "error_description",
-                        json.optString("error", "HTTP $code")
+                        json.optString(
+                            "error",
+                            "HTTP $code"
+                        )
                     )
                 )
             )
+
             throw Exception(error)
         }
 
         return json
+
     } finally {
         connection.disconnect()
     }
@@ -143,6 +170,7 @@ private suspend fun registerAccount(
     email: String,
     password: String
 ): AuthResult = withContext(Dispatchers.IO) {
+
     try {
         val redirect = URLEncoder.encode(
             CALLBACK_URL,
@@ -152,9 +180,13 @@ private suspend fun registerAccount(
         val body = JSONObject().apply {
             put("email", email.trim())
             put("password", password)
+
             put(
                 "data",
-                JSONObject().put("username", username.trim())
+                JSONObject().put(
+                    "username",
+                    username.trim()
+                )
             )
         }
 
@@ -183,8 +215,12 @@ private suspend fun registerAccount(
                 "Registrasi berhasil! Periksa email untuk verifikasi sebelum login."
             )
         }
+
     } catch (e: Exception) {
-        AuthResult(false, e.message ?: "Registrasi gagal.")
+        AuthResult(
+            false,
+            e.message ?: "Registrasi gagal."
+        )
     }
 }
 
@@ -192,6 +228,7 @@ private suspend fun loginAccount(
     email: String,
     password: String
 ): AuthResult = withContext(Dispatchers.IO) {
+
     try {
         val body = JSONObject().apply {
             put("email", email.trim())
@@ -217,14 +254,19 @@ private suspend fun loginAccount(
             access,
             refresh
         )
+
     } catch (e: Exception) {
-        AuthResult(false, e.message ?: "Login gagal.")
+        AuthResult(
+            false,
+            e.message ?: "Login gagal."
+        )
     }
 }
 
 private suspend fun refreshAccount(
     refreshToken: String
 ): AuthResult = withContext(Dispatchers.IO) {
+
     try {
         val body = JSONObject().put(
             "refresh_token",
@@ -237,35 +279,47 @@ private suspend fun refreshAccount(
             body
         )
 
+        val access = result.optString("access_token")
+        val refresh = result.optString("refresh_token")
+
+        if (access.isBlank()) {
+            throw Exception("Token baru tidak ditemukan.")
+        }
+
         AuthResult(
             true,
             "Sesi berhasil dipulihkan.",
-            result.optString("access_token"),
-            result.optString("refresh_token")
+            access,
+            refresh
         )
+
     } catch (e: Exception) {
-        AuthResult(false, e.message ?: "Sesi berakhir.")
+        AuthResult(
+            false,
+            e.message ?: "Sesi berakhir."
+        )
     }
 }
 
-private fun callbackParams(uri: Uri): Map<String, String> {
+private fun callbackParams(
+    uri: Uri
+): Map<String, String> {
+
     val values = mutableMapOf<String, String>()
 
-    uri.query?.split("&")?.forEach {
-        val parts = it.split("=", limit = 2)
-        if (parts.isNotEmpty()) {
-            values[Uri.decode(parts[0])] =
-                Uri.decode(parts.getOrElse(1) { "" })
+    fun parse(source: String?) {
+        source?.split("&")?.forEach {
+            val parts = it.split("=", limit = 2)
+
+            if (parts.isNotEmpty()) {
+                values[Uri.decode(parts[0])] =
+                    Uri.decode(parts.getOrElse(1) { "" })
+            }
         }
     }
 
-    uri.fragment?.split("&")?.forEach {
-        val parts = it.split("=", limit = 2)
-        if (parts.isNotEmpty()) {
-            values[Uri.decode(parts[0])] =
-                Uri.decode(parts.getOrElse(1) { "" })
-        }
-    }
+    parse(uri.query)
+    parse(uri.fragment)
 
     return values
 }
@@ -275,26 +329,40 @@ fun VynPhoneApp(
     incomingIntent: Intent?,
     onIntentHandled: () -> Unit
 ) {
+
     val context = androidx.compose.ui.platform.LocalContext.current
+
     val preferences = remember {
         context.getSharedPreferences(
             "vynphone_session",
-            ComponentActivity.MODE_PRIVATE
+            Context.MODE_PRIVATE
         )
     }
 
-    var page by remember { mutableStateOf(Page.LOGIN) }
+    var page by remember {
+        mutableStateOf(Page.LOGIN)
+    }
+
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var username by remember { mutableStateOf("") }
+
     var notice by remember {
-        mutableStateOf("Silakan login atau buat akun VynPhone.")
+        mutableStateOf(
+            "Silakan login atau buat akun VynPhone."
+        )
     }
-    var loading by remember { mutableStateOf(false) }
+
+    var loading by remember {
+        mutableStateOf(false)
+    }
 
     val scope = rememberCoroutineScope()
 
-    fun saveSession(access: String, refresh: String?) {
+    fun saveSession(
+        access: String,
+        refresh: String?
+    ) {
         preferences.edit()
             .putString("access_token", access)
             .putString("refresh_token", refresh)
@@ -306,6 +374,7 @@ fun VynPhoneApp(
     }
 
     LaunchedEffect(Unit) {
+
         val refresh = preferences.getString(
             "refresh_token",
             null
@@ -313,16 +382,22 @@ fun VynPhoneApp(
 
         if (!refresh.isNullOrBlank()) {
             loading = true
+
             val result = refreshAccount(refresh)
+
             loading = false
 
-            if (result.success && result.accessToken != null) {
+            if (result.success &&
+                result.accessToken != null
+            ) {
                 saveSession(
                     result.accessToken,
                     result.refreshToken
                 )
+
                 page = Page.HOME
                 notice = "Sesi VynPhone berhasil dipulihkan."
+
             } else {
                 clearSession()
                 notice = "Sesi berakhir. Silakan login kembali."
@@ -331,18 +406,29 @@ fun VynPhoneApp(
     }
 
     LaunchedEffect(incomingIntent) {
+
         val uri = incomingIntent?.data
 
-        if (uri != null && uri.scheme == "com.vynphone.cloud") {
+        if (uri != null &&
+            uri.scheme == "com.vynphone.cloud"
+        ) {
+
             val params = callbackParams(uri)
+
             val access = params["access_token"]
             val refresh = params["refresh_token"]
 
             if (!access.isNullOrBlank()) {
+
                 saveSession(access, refresh)
+
                 page = Page.HOME
-                notice = "Email berhasil diverifikasi. Selamat datang!"
+
+                notice =
+                    "Email berhasil diverifikasi. Selamat datang!"
+
             } else {
+
                 notice = params["error_description"]
                     ?: "Callback diterima, tetapi token login tidak ditemukan."
             }
@@ -359,32 +445,60 @@ fun VynPhoneApp(
             surface = Panel
         )
     ) {
+
         Surface(
-            Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize(),
             color = Navy
         ) {
+
             when (page) {
-                Page.LOGIN, Page.REGISTER -> {
+
+                Page.LOGIN,
+                Page.REGISTER -> {
+
                     AuthPage(
                         register = page == Page.REGISTER,
+
                         username = username,
-                        onUsername = { username = it },
+                        onUsername = {
+                            username = it
+                        },
+
                         email = email,
-                        onEmail = { email = it },
+                        onEmail = {
+                            email = it
+                        },
+
                         password = password,
-                        onPassword = { password = it },
+                        onPassword = {
+                            password = it
+                        },
+
                         notice = notice,
                         loading = loading,
+
                         onSubmit = {
-                            if (email.isBlank() ||
+
+                            if (
+                                email.isBlank() ||
                                 password.isBlank() ||
-                                (page == Page.REGISTER && username.isBlank())
+                                (
+                                    page == Page.REGISTER &&
+                                    username.isBlank()
+                                )
                             ) {
-                                notice = "Lengkapi semua kolom terlebih dahulu."
+                                notice =
+                                    "Lengkapi semua kolom terlebih dahulu."
+
                             } else if (password.length < 6) {
-                                notice = "Password minimal 6 karakter."
+
+                                notice =
+                                    "Password minimal 6 karakter."
+
                             } else {
+
                                 scope.launch {
+
                                     loading = true
 
                                     val result =
@@ -404,45 +518,62 @@ fun VynPhoneApp(
                                     loading = false
                                     notice = result.message
 
-                                    if (result.success &&
+                                    if (
+                                        result.success &&
                                         result.accessToken != null
                                     ) {
+
                                         saveSession(
                                             result.accessToken,
                                             result.refreshToken
                                         )
+
                                         page = Page.HOME
                                     }
                                 }
                             }
                         },
+
                         onSwitch = {
-                            page = if (page == Page.LOGIN) {
-                                Page.REGISTER
-                            } else {
-                                Page.LOGIN
-                            }
+
+                            page =
+                                if (page == Page.LOGIN) {
+                                    Page.REGISTER
+                                } else {
+                                    Page.LOGIN
+                                }
+
                             notice = ""
                         }
                     )
                 }
 
-                Page.HOME -> HomePage(
-                    notice = notice,
-                    onLogout = {
-                        clearSession()
-                        page = Page.LOGIN
-                        notice = "Kamu sudah logout."
-                    },
-                    onOwner = {
-                        page = Page.OWNER
-                    }
-                )
+                Page.HOME -> {
 
-                Page.OWNER -> OwnerPage(
-                    notice = notice,
-                    onBack = { page = Page.HOME }
-                )
+                    HomePage(
+                        notice = notice,
+
+                        onLogout = {
+                            clearSession()
+                            page = Page.LOGIN
+                            notice = "Kamu sudah logout."
+                        },
+
+                        onOwner = {
+                            page = Page.OWNER
+                        }
+                    )
+                }
+
+                Page.OWNER -> {
+
+                    OwnerPage(
+                        notice = notice,
+                        onBack = {
+                            page = Page.HOME
+                        }
+                    )
+                }
             }
         }
     }
@@ -450,10 +581,14 @@ fun VynPhoneApp(
 
 @Composable
 private fun BrandHeader() {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+
         Icon(
             Icons.Default.Cloud,
-            null,
+            contentDescription = null,
             tint = Cyan,
             modifier = Modifier.size(38.dp)
         )
@@ -461,11 +596,13 @@ private fun BrandHeader() {
         Spacer(Modifier.width(10.dp))
 
         Column {
+
             Text(
                 "VynPhone",
                 fontSize = 28.sp,
                 fontWeight = FontWeight.ExtraBold
             )
+
             Text(
                 "YOUR ANDROID IN THE CLOUD",
                 color = Color.LightGray,
@@ -489,11 +626,17 @@ private fun AuthPage(
     onSubmit: () -> Unit,
     onSwitch: () -> Unit
 ) {
+
     Column(
-        Modifier.fillMaxSize().padding(24.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp),
+
         verticalArrangement = Arrangement.Center
     ) {
+
         BrandHeader()
+
         Spacer(Modifier.height(34.dp))
 
         Text(
@@ -511,21 +654,27 @@ private fun AuthPage(
         Spacer(Modifier.height(20.dp))
 
         if (register) {
+
             OutlinedTextField(
-                username,
-                onUsername,
-                Modifier.fillMaxWidth(),
-                label = { Text("Nama pengguna") },
+                value = username,
+                onValueChange = onUsername,
+                modifier = Modifier.fillMaxWidth(),
+                label = {
+                    Text("Nama pengguna")
+                },
                 singleLine = true
             )
+
             Spacer(Modifier.height(10.dp))
         }
 
         OutlinedTextField(
-            email,
-            onEmail,
-            Modifier.fillMaxWidth(),
-            label = { Text("Email") },
+            value = email,
+            onValueChange = onEmail,
+            modifier = Modifier.fillMaxWidth(),
+            label = {
+                Text("Email")
+            },
             singleLine = true,
             keyboardOptions = KeyboardOptions(
                 keyboardType = KeyboardType.Email
@@ -535,12 +684,15 @@ private fun AuthPage(
         Spacer(Modifier.height(10.dp))
 
         OutlinedTextField(
-            password,
-            onPassword,
-            Modifier.fillMaxWidth(),
-            label = { Text("Password") },
+            value = password,
+            onValueChange = onPassword,
+            modifier = Modifier.fillMaxWidth(),
+            label = {
+                Text("Password")
+            },
             singleLine = true,
-            visualTransformation = PasswordVisualTransformation()
+            visualTransformation =
+                PasswordVisualTransformation()
         )
 
         Spacer(Modifier.height(16.dp))
@@ -548,29 +700,48 @@ private fun AuthPage(
         Button(
             onClick = onSubmit,
             enabled = !loading,
-            modifier = Modifier.fillMaxWidth().height(52.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp)
         ) {
+
             if (loading) {
+
                 CircularProgressIndicator(
                     modifier = Modifier.size(22.dp),
                     color = Color.White
                 )
+
             } else {
-                Text(if (register) "CREATE ACCOUNT" else "LOGIN")
+
+                Text(
+                    if (register) {
+                        "CREATE ACCOUNT"
+                    } else {
+                        "LOGIN"
+                    }
+                )
             }
         }
 
         TextButton(
             onClick = onSwitch,
-            modifier = Modifier.align(Alignment.CenterHorizontally)
+            modifier = Modifier.align(
+                Alignment.CenterHorizontally
+            )
         ) {
+
             Text(
-                if (register) "Sudah punya akun? Login"
-                else "Belum punya akun? Daftar"
+                if (register) {
+                    "Sudah punya akun? Login"
+                } else {
+                    "Belum punya akun? Daftar"
+                }
             )
         }
 
         Spacer(Modifier.height(12.dp))
+
         NoticeCard(notice)
     }
 }
@@ -581,109 +752,52 @@ private fun HomePage(
     onLogout: () -> Unit,
     onOwner: () -> Unit
 ) {
+
     LazyColumn(
-        Modifier.fillMaxSize().padding(20.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(20.dp),
+
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        item { BrandHeader() }
 
         item {
+            BrandHeader()
+        }
+
+        item {
+
             Card(
                 colors = CardDefaults.cardColors(
                     containerColor = Panel
                 ),
                 shape = RoundedCornerShape(20.dp)
             ) {
+
                 Column(
-                    Modifier.fillMaxWidth().padding(18.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp)
                 ) {
+
                     Text(
                         "MY CLOUDPHONE",
                         fontWeight = FontWeight.Bold,
                         color = Cyan
                     )
+
                     Text(
                         "Android 15",
                         fontSize = 27.sp,
                         fontWeight = FontWeight.Bold
                     )
+
                     Text(
                         "RAM target: 6 GB • Storage target: 64 GB",
                         color = Color.LightGray,
                         fontSize = 13.sp
                     )
+
                     Text(
                         "0 / 5 CloudPhone dibuat",
-                        color = Color.LightGray
-                    )
-                    Text(
-                        "Backend CloudPhone belum tersedia.",
-                        color = Color(0xFFFFD180),
-                        fontSize = 12.sp
-                    )
-                }
-            }
-        }
-
-        item { NoticeCard(notice) }
-
-        item {
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = Panel
-                )
-            ) {
-                Column(Modifier.padding(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Devices, null, tint = Cyan)
-                        Spacer(Modifier.width(10.dp))
-                        Text("CloudPhone List", fontWeight = FontWeight.Bold)
-                    }
-                    Text(
-                        "Belum ada perangkat CloudPhone.",
-                        color = Color.LightGray
-                    )
-                }
-            }
-        }
-
-        item {
-            OutlinedButton(
-                onClick = onOwner,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(Icons.Default.AdminPanelSettings, null)
-                Spacer(Modifier.width(8.dp))
-                Text("OWNER PANEL")
-            }
-        }
-
-        item {
-            TextButton(
-                onClick = onLogout,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("LOGOUT")
-            }
-        }
-    }
-}
-
-@Composable
-private fun OwnerPage(
-    notice: String,
-    onBack: () -> Unit
-) {
-    Column(
-        Modifier.fillMaxSize().padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        BrandHeader()
-        Text(
-            "OWNER PANEL",
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Bold,
-            color = Cyan
-        )
-        NoticeCard(
-            "Tampilan Owner masih prototype. Hak akses Owner harus di
+                        color = Color.Ligh
