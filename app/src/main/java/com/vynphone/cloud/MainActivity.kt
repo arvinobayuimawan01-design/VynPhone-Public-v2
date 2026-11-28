@@ -1,4 +1,3 @@
-
 package com.vynphone.cloud
 
 import android.content.Context
@@ -132,16 +131,13 @@ private fun apiRequest(
         }
 
         val code = connection.responseCode
-
         val stream = if (code in 200..299) {
             connection.inputStream
         } else {
             connection.errorStream
         }
 
-        val response = stream?.bufferedReader()?.use {
-            it.readText()
-        } ?: ""
+        val response = stream?.bufferedReader()?.use { it.readText() } ?: ""
 
         if (code !in 200..299) {
             val error = try {
@@ -159,7 +155,6 @@ private fun apiRequest(
             } catch (_: Exception) {
                 "HTTP $code: $response"
             }
-
             throw Exception(error)
         }
 
@@ -178,10 +173,7 @@ private suspend fun registerAccount(
         val body = JSONObject().apply {
             put("email", email.trim())
             put("password", password)
-            put(
-                "data",
-                JSONObject().put("username", username.trim())
-            )
+            put("data", JSONObject().put("username", username.trim()))
         }
 
         val result = JSONObject(
@@ -192,24 +184,13 @@ private suspend fun registerAccount(
             )
         )
 
-        val access = result.optString("access_token")
-            .takeIf { it.isNotBlank() }
-
-        val refresh = result.optString("refresh_token")
-            .takeIf { it.isNotBlank() }
+        val access = result.optString("access_token").takeIf { it.isNotBlank() }
+        val refresh = result.optString("refresh_token").takeIf { it.isNotBlank() }
 
         if (access != null) {
-            AuthResult(
-                true,
-                "Registrasi berhasil!",
-                access,
-                refresh
-            )
+            AuthResult(true, "Registrasi berhasil!", access, refresh)
         } else {
-            AuthResult(
-                true,
-                "Registrasi berhasil! Periksa email untuk verifikasi."
-            )
+            AuthResult(true, "Registrasi berhasil! Periksa email untuk verifikasi.")
         }
     } catch (e: Exception) {
         AuthResult(false, e.message ?: "Registrasi gagal.")
@@ -227,19 +208,12 @@ private suspend fun loginAccount(
         }
 
         val result = JSONObject(
-            apiRequest(
-                "/auth/v1/token?grant_type=password",
-                "POST",
-                body
-            )
+            apiRequest("/auth/v1/token?grant_type=password", "POST", body)
         )
 
         val access = result.optString("access_token")
         val refresh = result.optString("refresh_token")
-
-        if (access.isBlank()) {
-            throw Exception("Token login tidak ditemukan.")
-        }
+        if (access.isBlank()) throw Exception("Token login tidak ditemukan.")
 
         AuthResult(true, "Login berhasil!", access, refresh)
     } catch (e: Exception) {
@@ -247,114 +221,88 @@ private suspend fun loginAccount(
     }
 }
 
-private suspend fun refreshAccount(
-    refreshToken: String
-): AuthResult = withContext(Dispatchers.IO) {
-    try {
-        val body = JSONObject().put("refresh_token", refreshToken)
-
-        val result = JSONObject(
-            apiRequest(
-                "/auth/v1/token?grant_type=refresh_token",
-                "POST",
-                body
+private suspend fun refreshAccount(refreshToken: String): AuthResult =
+    withContext(Dispatchers.IO) {
+        try {
+            val body = JSONObject().put("refresh_token", refreshToken)
+            val result = JSONObject(
+                apiRequest(
+                    "/auth/v1/token?grant_type=refresh_token",
+                    "POST",
+                    body
+                )
             )
-        )
-
-        val access = result.optString("access_token")
-        val refresh = result.optString("refresh_token")
-
-        if (access.isBlank()) {
-            throw Exception("Token baru tidak ditemukan.")
+            val access = result.optString("access_token")
+            val refresh = result.optString("refresh_token")
+            if (access.isBlank()) throw Exception("Token baru tidak ditemukan.")
+            AuthResult(true, "Sesi dipulihkan.", access, refresh)
+        } catch (e: Exception) {
+            AuthResult(false, e.message ?: "Sesi berakhir.")
         }
-
-        AuthResult(true, "Sesi dipulihkan.", access, refresh)
-    } catch (e: Exception) {
-        AuthResult(false, e.message ?: "Sesi berakhir.")
     }
-}
 
-private suspend fun getUserId(
-    accessToken: String
-): String = withContext(Dispatchers.IO) {
-    val result = JSONObject(
-        apiRequest(
-            "/auth/v1/user",
+private suspend fun getUserId(accessToken: String): String =
+    withContext(Dispatchers.IO) {
+        val result = JSONObject(
+            apiRequest("/auth/v1/user", "GET", accessToken = accessToken)
+        )
+        result.getString("id")
+    }
+
+private suspend fun getCloudPhones(accessToken: String): List<CloudPhone> =
+    withContext(Dispatchers.IO) {
+        val response = apiRequest(
+            "/rest/v1/cloud_phones?select=*&order=created_at.desc",
             "GET",
             accessToken = accessToken
         )
-    )
+        val array = JSONArray(response)
+        val result = mutableListOf<CloudPhone>()
 
-    result.getString("id")
-}
-
-private suspend fun getCloudPhones(
-    accessToken: String
-): List<CloudPhone> = withContext(Dispatchers.IO) {
-    val response = apiRequest(
-        "/rest/v1/cloud_phones?select=*&order=created_at.desc",
-        "GET",
-        accessToken = accessToken
-    )
-
-    val array = JSONArray(response)
-    val result = mutableListOf<CloudPhone>()
-
-    for (i in 0 until array.length()) {
-        val item = array.getJSONObject(i)
-
-        result.add(
-            CloudPhone(
-                id = item.getString("id"),
-                name = item.optString("name", "My CloudPhone"),
-                androidVersion = item.optString(
-                    "android_version",
-                    "Android 15"
-                ),
-                ram = item.optInt("ram_gb", 6),
-                storage = item.optInt("storage_gb", 64),
-                status = item.optString("status", "stopped")
+        for (i in 0 until array.length()) {
+            val item = array.getJSONObject(i)
+            result.add(
+                CloudPhone(
+                    id = item.getString("id"),
+                    name = item.optString("name", "My CloudPhone"),
+                    androidVersion = item.optString("android_version", "Android 15"),
+                    ram = item.optInt("ram_gb", 6),
+                    storage = item.optInt("storage_gb", 64),
+                    status = item.optString("status", "stopped")
+                )
             )
+        }
+        result
+    }
+
+private suspend fun createCloudPhone(accessToken: String, name: String) =
+    withContext(Dispatchers.IO) {
+        val userId = getUserId(accessToken)
+        val body = JSONObject().apply {
+            put("user_id", userId)
+            put("name", name)
+            put("android_version", "Android 15")
+            put("ram_gb", 6)
+            put("storage_gb", 64)
+            put("status", "stopped")
+        }
+        apiRequest(
+            "/rest/v1/cloud_phones",
+            "POST",
+            body,
+            accessToken,
+            "return=minimal"
         )
     }
 
-    result
-}
-
-private suspend fun createCloudPhone(
-    accessToken: String,
-    name: String
-) = withContext(Dispatchers.IO) {
-    val userId = getUserId(accessToken)
-
-    val body = JSONObject().apply {
-        put("user_id", userId)
-        put("name", name)
-        put("android_version", "Android 15")
-        put("ram_gb", 6)
-        put("storage_gb", 64)
-        put("status", "stopped")
+private suspend fun deleteCloudPhone(accessToken: String, id: String) =
+    withContext(Dispatchers.IO) {
+        apiRequest(
+            "/rest/v1/cloud_phones?id=eq.$id",
+            "DELETE",
+            accessToken = accessToken
+        )
     }
-
-    apiRequest(
-        "/rest/v1/cloud_phones",
-        "POST",
-        body,
-        accessToken,
-        "return=minimal"
-    )
-}
-
-private suspend fun deleteCloudPhone(
-    accessToken: String,
-    id: String
-) = withContext(Dispatchers.IO) {
-    apiRequest(
-        "/rest/v1/cloud_phones?id=eq.$id",
-        "DELETE",
-        accessToken = accessToken
-    )
-}
 
 private fun callbackParams(uri: Uri): Map<String, String> {
     val values = mutableMapOf<String, String>()
@@ -362,7 +310,6 @@ private fun callbackParams(uri: Uri): Map<String, String> {
     fun parse(source: String?) {
         source?.split("&")?.forEach {
             val parts = it.split("=", limit = 2)
-
             if (parts.isNotEmpty()) {
                 values[Uri.decode(parts[0])] =
                     Uri.decode(parts.getOrElse(1) { "" })
@@ -372,7 +319,6 @@ private fun callbackParams(uri: Uri): Map<String, String> {
 
     parse(uri.query)
     parse(uri.fragment)
-
     return values
 }
 
@@ -382,34 +328,23 @@ fun VynPhoneApp(
     onIntentHandled: () -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
-
     val preferences = remember {
-        context.getSharedPreferences(
-            "vynphone_session",
-            Context.MODE_PRIVATE
-        )
+        context.getSharedPreferences("vynphone_session", Context.MODE_PRIVATE)
     }
 
     var page by remember { mutableStateOf(Page.LOGIN) }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var username by remember { mutableStateOf("") }
-    var notice by remember {
-        mutableStateOf("Silakan login atau buat akun VynPhone.")
-    }
+    var notice by remember { mutableStateOf("Silakan login atau buat akun VynPhone.") }
     var loading by remember { mutableStateOf(false) }
-
     var accessToken by remember {
-        mutableStateOf(
-            preferences.getString("access_token", null)
-        )
+        mutableStateOf(preferences.getString("access_token", null))
     }
-
     val scope = rememberCoroutineScope()
 
     fun saveSession(access: String, refresh: String?) {
         accessToken = access
-
         preferences.edit()
             .putString("access_token", access)
             .putString("refresh_token", refresh)
@@ -423,12 +358,10 @@ fun VynPhoneApp(
 
     LaunchedEffect(Unit) {
         val refresh = preferences.getString("refresh_token", null)
-
         if (!refresh.isNullOrBlank()) {
             loading = true
             val result = refreshAccount(refresh)
             loading = false
-
             if (result.success && result.accessToken != null) {
                 saveSession(result.accessToken, result.refreshToken)
                 page = Page.HOME
@@ -442,21 +375,17 @@ fun VynPhoneApp(
 
     LaunchedEffect(incomingIntent) {
         val uri = incomingIntent?.data
-
         if (uri != null && uri.scheme == "com.vynphone.cloud") {
             val params = callbackParams(uri)
             val access = params["access_token"]
             val refresh = params["refresh_token"]
-
             if (!access.isNullOrBlank()) {
                 saveSession(access, refresh)
                 page = Page.HOME
                 notice = "Verifikasi berhasil."
             } else {
-                notice = params["error_description"]
-                    ?: "Token callback tidak ditemukan."
+                notice = params["error_description"] ?: "Token callback tidak ditemukan."
             }
-
             onIntentHandled()
         }
     }
@@ -469,10 +398,7 @@ fun VynPhoneApp(
             surface = Panel
         )
     ) {
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = Navy
-        ) {
+        Surface(modifier = Modifier.fillMaxSize(), color = Navy) {
             when (page) {
                 Page.LOGIN, Page.REGISTER -> {
                     AuthPage(
@@ -487,8 +413,7 @@ fun VynPhoneApp(
                         loading = loading,
                         onSubmit = {
                             if (
-                                email.isBlank() ||
-                                password.isBlank() ||
+                                email.isBlank() || password.isBlank() ||
                                 (page == Page.REGISTER && username.isBlank())
                             ) {
                                 notice = "Lengkapi semua kolom."
@@ -497,40 +422,22 @@ fun VynPhoneApp(
                             } else {
                                 scope.launch {
                                     loading = true
-
-                                    val result =
-                                        if (page == Page.REGISTER) {
-                                            registerAccount(
-                                                username,
-                                                email,
-                                                password
-                                            )
-                                        } else {
-                                            loginAccount(email, password)
-                                        }
-
+                                    val result = if (page == Page.REGISTER) {
+                                        registerAccount(username, email, password)
+                                    } else {
+                                        loginAccount(email, password)
+                                    }
                                     loading = false
                                     notice = result.message
-
-                                    if (
-                                        result.success &&
-                                        result.accessToken != null
-                                    ) {
-                                        saveSession(
-                                            result.accessToken,
-                                            result.refreshToken
-                                        )
+                                    if (result.success && result.accessToken != null) {
+                                        saveSession(result.accessToken, result.refreshToken)
                                         page = Page.HOME
                                     }
                                 }
                             }
                         },
                         onSwitch = {
-                            page = if (page == Page.LOGIN) {
-                                Page.REGISTER
-                            } else {
-                                Page.LOGIN
-                            }
+                            page = if (page == Page.LOGIN) Page.REGISTER else Page.LOGIN
                             notice = ""
                         }
                     )
@@ -538,7 +445,6 @@ fun VynPhoneApp(
 
                 Page.HOME -> {
                     val token = accessToken
-
                     if (token != null) {
                         HomePage(
                             accessToken = token,
@@ -556,10 +462,7 @@ fun VynPhoneApp(
                 }
 
                 Page.OWNER -> {
-                    OwnerPage(
-                        notice = notice,
-                        onBack = { page = Page.HOME }
-                    )
+                    OwnerPage(notice = notice, onBack = { page = Page.HOME })
                 }
             }
         }
@@ -575,20 +478,10 @@ private fun BrandHeader() {
             tint = Cyan,
             modifier = Modifier.size(38.dp)
         )
-
         Spacer(Modifier.width(10.dp))
-
         Column {
-            Text(
-                "VynPhone",
-                fontSize = 28.sp,
-                fontWeight = FontWeight.ExtraBold
-            )
-            Text(
-                "YOUR ANDROID IN THE CLOUD",
-                color = Color.LightGray,
-                fontSize = 10.sp
-            )
+            Text("VynPhone", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
+            Text("YOUR ANDROID IN THE CLOUD", color = Color.LightGray, fontSize = 10.sp)
         }
     }
 }
@@ -608,26 +501,17 @@ private fun AuthPage(
     onSwitch: () -> Unit
 ) {
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(24.dp),
+        modifier = Modifier.fillMaxSize().padding(24.dp),
         verticalArrangement = Arrangement.Center
     ) {
         BrandHeader()
         Spacer(Modifier.height(34.dp))
-
         Text(
             if (register) "Create account" else "Welcome back",
             fontSize = 25.sp,
             fontWeight = FontWeight.Bold
         )
-
-        Text(
-            "Satu akun untuk mengelola CloudPhone",
-            color = Color.LightGray,
-            fontSize = 12.sp
-        )
-
+        Text("Satu akun untuk mengelola CloudPhone", color = Color.LightGray, fontSize = 12.sp)
         Spacer(Modifier.height(20.dp))
 
         if (register) {
@@ -647,13 +531,9 @@ private fun AuthPage(
             modifier = Modifier.fillMaxWidth(),
             label = { Text("Email") },
             singleLine = true,
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Email
-            )
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
         )
-
         Spacer(Modifier.height(10.dp))
-
         OutlinedTextField(
             value = password,
             onValueChange = onPassword,
@@ -662,15 +542,11 @@ private fun AuthPage(
             singleLine = true,
             visualTransformation = PasswordVisualTransformation()
         )
-
         Spacer(Modifier.height(16.dp))
-
         Button(
             onClick = onSubmit,
             enabled = !loading,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp)
+            modifier = Modifier.fillMaxWidth().height(52.dp)
         ) {
             if (loading) {
                 CircularProgressIndicator(
@@ -681,33 +557,23 @@ private fun AuthPage(
                 Text(if (register) "CREATE ACCOUNT" else "LOGIN")
             }
         }
-
         TextButton(
             onClick = onSwitch,
             modifier = Modifier.align(Alignment.CenterHorizontally)
         ) {
-            Text(
-                if (register) {
-                    "Sudah punya akun? Login"
-                } else {
-                    "Belum punya akun? Daftar"
-                }
-            )
+            Text(if (register) "Sudah punya akun? Login" else "Belum punya akun? Daftar")
         }
-
         Spacer(Modifier.height(12.dp))
         NoticeCard(notice)
     }
 }
 
-@Composa
+@Composable
 private fun NoticeCard(message: String) {
     if (message.isNotBlank()) {
         Card(
             modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(
-                containerColor = Panel
-            ),
+            colors = CardDefaults.cardColors(containerColor = Panel),
             shape = RoundedCornerShape(12.dp)
         ) {
             Text(
@@ -716,6 +582,247 @@ private fun NoticeCard(message: String) {
                 color = Color.White,
                 fontSize = 13.sp
             )
+        }
+    }
+}
+
+@Composable
+private fun HomePage(
+    accessToken: String,
+    notice: String,
+    onLogout: () -> Unit,
+    onOwner: () -> Unit
+) {
+    var phones by remember { mutableStateOf<List<CloudPhone>>(emptyList()) }
+    var phoneName by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf(notice) }
+    var loading by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    suspend fun reloadPhones() {
+        loading = true
+        try {
+            phones = getCloudPhones(accessToken)
+            message = "Daftar CloudPhone berhasil diperbarui."
+        } catch (e: Exception) {
+            message = e.message ?: "Gagal memuat CloudPhone."
+        } finally {
+            loading = false
+        }
+    }
+
+    LaunchedEffect(accessToken) { reloadPhones() }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item { BrandHeader() }
+
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = Panel),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("CloudPhone kamu", fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                    Text("Android 15 • RAM 6 GB • Storage 64 GB", color = Color.LightGray, fontSize = 12.sp)
+                    Spacer(Modifier.height(8.dp))
+                    Text("${phones.size} / 5 CloudPhone", color = Cyan, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
+        item { NoticeCard(message) }
+
+        item {
+            OutlinedTextField(
+                value = phoneName,
+                onValueChange = { phoneName = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Nama CloudPhone") },
+                placeholder = { Text("Contoh: VynPhone 1") },
+                singleLine = true
+            )
+        }
+
+        item {
+            Button(
+                onClick = {
+                    if (phoneName.isBlank()) {
+                        message = "Masukkan nama CloudPhone terlebih dahulu."
+                    } else if (phones.size >= 5) {
+                        message = "Maksimal 5 CloudPhone untuk satu akun."
+                    } else {
+                        scope.launch {
+                            loading = true
+                            try {
+                                createCloudPhone(accessToken, phoneName.trim())
+                                phoneName = ""
+                                message = "CloudPhone berhasil dibuat."
+                                reloadPhones()
+                            } catch (e: Exception) {
+                                message = e.message ?: "Gagal membuat CloudPhone."
+                                loading = false
+                            }
+                        }
+                    }
+                },
+                enabled = !loading && phones.size < 5,
+                modifier = Modifier.fillMaxWidth().height(50.dp)
+            ) {
+                Icon(Icons.Default.Add, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text(if (loading) "MEMPROSES..." else "BUAT CLOUDPHONE")
+            }
+        }
+
+        item {
+            OutlinedButton(
+                onClick = { scope.launch { reloadPhones() } },
+                enabled = !loading,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Default.Refresh, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Refresh daftar")
+            }
+        }
+
+        if (phones.isEmpty() && !loading) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = Panel)
+                ) {
+                    Text(
+                        "Belum ada CloudPhone. Buat CloudPhone pertamamu di atas.",
+                        modifier = Modifier.padding(16.dp),
+                        color = Color.LightGray
+                    )
+                }
+            }
+        }
+
+        items(phones, key = { it.id }) { phone ->
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = Panel),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Column(Modifier.padding(14.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.Devices, contentDescription = null, tint = Cyan)
+                        Spacer(Modifier.width(9.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(phone.name, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                            Text(
+                                "${phone.androidVersion} • RAM ${phone.ram} GB • ${phone.storage} GB",
+                                color = Color.LightGray,
+                                fontSize = 11.sp
+                            )
+                        }
+                        Text(
+                            phone.status.uppercase(),
+                            color = if (phone.status == "running") Cyan else Color.LightGray,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Status ini masih berupa data CloudPhone. Mesin Android virtual belum dijalankan.",
+                        color = Color.LightGray,
+                        fontSize = 11.sp
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    TextButton(
+                        onClick = {
+                            scope.launch {
+                                loading = true
+                                try {
+                                    deleteCloudPhone(accessToken, phone.id)
+                                    message = "CloudPhone dihapus."
+                                    reloadPhones()
+                                } catch (e: Exception) {
+                                    message = e.message ?: "Gagal menghapus CloudPhone."
+                                    loading = false
+                                }
+                            }
+                        },
+                        enabled = !loading
+                    ) {
+                        Icon(Icons.Default.Delete, contentDescription = null)
+                        Spacer(Modifier.width(5.dp))
+                        Text("Hapus CloudPhone")
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = Panel)
+            ) {
+                Text(
+                    "Catatan: fitur saat ini mengelola akun dan data CloudPhone di database. Virtualisasi Android dan streaming jarak jauh belum aktif.",
+                    modifier = Modifier.padding(14.dp),
+                    color = Color.LightGray,
+                    fontSize = 12.sp
+                )
+            }
+        }
+
+        item {
+            OutlinedButton(onClick = onOwner, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Default.AdminPanelSettings, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Owner Panel (prototype)")
+            }
+        }
+
+        item {
+            TextButton(onClick = onLogout, modifier = Modifier.fillMaxWidth()) {
+                Text("LOGOUT")
+            }
+        }
+    }
+}
+
+@Composable
+private fun OwnerPage(
+    notice: String,
+    onBack: () -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxSize().padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        BrandHeader()
+        Text("Owner Panel", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        NoticeCard(notice)
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = Panel),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Column(Modifier.padding(16.dp)) {
+                Text("Server Control", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Panel ini masih prototype. Belum ada kontrol server, pemantauan CloudPhone pengguna, atau akses admin khusus.",
+                    color = Color.LightGray,
+                    fontSize = 13.sp
+                )
+            }
+        }
+        OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) {
+            Text("KEMBALI")
         }
     }
 }
