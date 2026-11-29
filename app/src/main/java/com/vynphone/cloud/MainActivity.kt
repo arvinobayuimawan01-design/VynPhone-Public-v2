@@ -45,6 +45,9 @@ private const val SUPABASE_KEY =
 private const val CALLBACK_URL =
     "com.vynphone.cloud://login-callback"
 
+private const val CLOUD_ENGINE_URL =
+    "https://vynphone-public-v2-production.up.railway.app"
+
 private val Navy = Color(0xFF071225)
 private val Panel = Color(0xFF112644)
 private val Cyan = Color(0xFF16D8F5)
@@ -159,6 +162,50 @@ private fun apiRequest(
         }
 
         return response
+    } finally {
+        connection.disconnect()
+    }
+}
+
+// KONEKSI KE RAILWAY CLOUD ENGINE
+private suspend fun cloudEngineRequest(
+    phoneId: String,
+    action: String
+): String = withContext(Dispatchers.IO) {
+
+    require(action == "start" || action == "stop") {
+        "Aksi Cloud Engine tidak valid."
+    }
+
+    val url = URL(
+        "$CLOUD_ENGINE_URL/v1/cloudphones/$phoneId/$action"
+    )
+
+    val connection = url.openConnection() as HttpURLConnection
+
+    try {
+        connection.requestMethod = "POST"
+        connection.connectTimeout = 15000
+        connection.readTimeout = 15000
+        connection.setRequestProperty("Accept", "application/json")
+
+        val code = connection.responseCode
+
+        val stream = if (code in 200..299) {
+            connection.inputStream
+        } else {
+            connection.errorStream
+        }
+
+        val response = stream?.bufferedReader()?.use {
+            it.readText()
+        } ?: ""
+
+        if (code !in 200..299) {
+            throw Exception("Cloud Engine HTTP $code: $response")
+        }
+
+        response
     } finally {
         connection.disconnect()
     }
@@ -733,13 +780,68 @@ private fun HomePage(
                             fontWeight = FontWeight.Bold
                         )
                     }
+
                     Spacer(Modifier.height(8.dp))
+
                     Text(
-                        "Status ini masih berupa data CloudPhone. Mesin Android virtual belum dijalankan.",
+                        "Koneksi ke VynPhone Cloud Engine.",
                         color = Color.LightGray,
                         fontSize = 11.sp
                     )
+
+                    Spacer(Modifier.height(12.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                scope.launch {
+                                    loading = true
+                                    try {
+                                        val response = cloudEngineRequest(phone.id, "start")
+                                        val result = JSONObject(response)
+                                        message =
+                                            "Respons START: ${result.optString("status", "diterima")}"
+                                    } catch (e: Exception) {
+                                        message = e.message ?: "Gagal mengirim START."
+                                    } finally {
+                                        loading = false
+                                    }
+                                }
+                            },
+                            enabled = !loading,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("START")
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                scope.launch {
+                                    loading = true
+                                    try {
+                                        val response = cloudEngineRequest(phone.id, "stop")
+                                        val result = JSONObject(response)
+                                        message =
+                                            "Respons STOP: ${result.optString("status", "diterima")}"
+                                    } catch (e: Exception) {
+                                        message = e.message ?: "Gagal mengirim STOP."
+                                    } finally {
+                                        loading = false
+                                    }
+                                }
+                            },
+                            enabled = !loading,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("STOP")
+                        }
+                    }
+
                     Spacer(Modifier.height(8.dp))
+
                     TextButton(
                         onClick = {
                             scope.launch {
@@ -770,7 +872,7 @@ private fun HomePage(
                 colors = CardDefaults.cardColors(containerColor = Panel)
             ) {
                 Text(
-                    "Catatan: fitur saat ini mengelola akun dan data CloudPhone di database. Virtualisasi Android dan streaming jarak jauh belum aktif.",
+                    "Catatan: tombol START dan STOP saat ini mengirim perintah ke backend Railway. Mesin Android virtual dan streaming jarak jauh belum aktif.",
                     modifier = Modifier.padding(14.dp),
                     color = Color.LightGray,
                     fontSize = 12.sp
